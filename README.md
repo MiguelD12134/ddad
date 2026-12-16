@@ -409,6 +409,24 @@ end
 
 local weaponTypeResolver = nil
 
+local function normalizeWeaponCategory(value)
+    if type(value) ~= "string" then return nil end
+
+    local key = string.lower(value):gsub("[^%w]", "")
+    if key == "melee" or key == "fightingstyle" or key == "fightingstyles"
+        or key == "combat" or key == "fist" or key == "handtohand" then
+        return "Melee"
+    elseif key == "sword" or key == "swords" then
+        return "Sword"
+    elseif key == "gun" or key == "guns" or key == "firearm" or key == "firearms" then
+        return "Gun"
+    elseif key == "fruit" or key == "bloxfruit" or key == "devilfruit" then
+        return "Blox Fruit"
+    end
+
+    return nil
+end
+
 local function dx(dy)
     if not dy then return nil end
     local backpack = h:FindFirstChild("Backpack")
@@ -422,10 +440,9 @@ local function dx(dy)
         local name = string.lower(tool.Name)
 
         if l.weaponStyle == "Melee" then
-            return tool:GetAttribute("WeaponType") == "Melee"
-                or name == "combat"
-                or tool:FindFirstChild("CombatClient") ~= nil
+            return tool:FindFirstChild("CombatClient") ~= nil
                 or tool:FindFirstChild("BlackLegClient") ~= nil
+                or name == "combat"
                 or name:find("black leg", 1, true) ~= nil
                 or name:find("electric", 1, true) ~= nil
                 or name:find("water kung", 1, true) ~= nil
@@ -435,6 +452,7 @@ local function dx(dy)
                 or name:find("death step", 1, true) ~= nil
                 or name:find("sharkman", 1, true) ~= nil
                 or name:find("godhuman", 1, true) ~= nil
+                or name:find("sanguine", 1, true) ~= nil
         elseif l.weaponStyle == "Sword" then
             if q and q[tool.Name] ~= nil then return true end
             return name:find("katana", 1, true) ~= nil
@@ -462,8 +480,7 @@ local function dx(dy)
                 or name:find("rifle", 1, true) ~= nil
                 or name:find("kabucha", 1, true) ~= nil
         elseif l.weaponStyle == "Blox Fruit" then
-            return tool:GetAttribute("WeaponType") == "Blox Fruit"
-                or tool:FindFirstChild("SkillSetup") ~= nil
+            return tool:FindFirstChild("SkillSetup") ~= nil
                 or tool.Name:find("-", 1, true) ~= nil
         end
 
@@ -475,15 +492,17 @@ local function dx(dy)
             return false
         end
 
-        -- Prefer the game's own weapon metadata when it is available.
-        if weaponTypeResolver then
+        -- Normalize category labels so equivalent game metadata is accepted.
+        local category = normalizeWeaponCategory(tool:GetAttribute("WeaponType"))
+        if not category and weaponTypeResolver then
             local ok, weaponType = pcall(weaponTypeResolver, tool)
-            if ok and type(weaponType) == "string" and weaponType ~= "" then
-                if l.weaponStyle == "Blox Fruit" then
-                    return weaponType == "Blox Fruit" or weaponType == "Fruit"
-                end
-                return weaponType == l.weaponStyle
-            end
+            if ok then category = normalizeWeaponCategory(weaponType) end
+        end
+
+        -- A recognized metadata value is authoritative. Only use name/child
+        -- heuristics when the game does not expose a recognized category.
+        if category then
+            return category == l.weaponStyle
         end
 
         return fallbackCategory(tool)
@@ -495,21 +514,25 @@ local function dx(dy)
         return equipped
     end
 
-    -- Otherwise equip the first item of the selected category from the inventory.
+    -- Otherwise equip the first matching item in the selected category.
     if backpack then
+        local humanoid = dy:FindFirstChildOfClass("Humanoid")
+        if not humanoid then return nil end
+
         for _, tool in ipairs(backpack:GetChildren()) do
             if matchesSelectedCategory(tool) then
-                local humanoid = dy:FindFirstChildOfClass("Humanoid")
-                if humanoid then
-                    pcall(function() humanoid:EquipTool(tool) end)
+                local ok = pcall(function() humanoid:EquipTool(tool) end)
+                if ok and tool.Parent == dy then
+                    return tool
                 end
-                return tool
+                -- EquipTool may not complete on this frame. The next heartbeat
+                -- retries instead of sending an attack for a tool still in Backpack.
+                return nil
             end
         end
     end
 
-    -- Do not silently fall back to another category (for example, a sword
-    -- when Melee is selected). No matching item means there is no attack tool.
+    -- Never switch to another category when the selected category is missing.
     return nil
 end
 
@@ -846,7 +869,7 @@ do
                 iv = kp
             else
                 iv, iw = false, tostring(kp)
-                warn("[AutoFarm] Mode B (CombatController) unavailable: " .. iw)
+                warn("[AutoFarm] M1 controller (CombatController) unavailable: " .. iw)
             end
         end
         return iv or nil
@@ -870,7 +893,7 @@ do
         ix = ix + 1
         if ix >= 8 then
             iv, iw = false, tostring(ku)
-            warn("[AutoFarm] Mode B disabled, Attack() keeps erroring: " .. iw)
+            warn("[AutoFarm] M1 controller disabled, Attack() keeps erroring: " .. iw)
         end
         return false
     end
@@ -878,8 +901,10 @@ do
     local function kv(kw)
         local kx = os.clock()
         local ky = dx(kw)
-        if not ky or ky.Parent ~= kw then return false end
-        if kx < iu then return false end
+        if not ky or ky.Parent ~= kw then
+            aj.attackMode = "-"
+            return false
+        end
 
         local kz = string.lower(ky.Name)
         local la = (kz == "combat") or (ky:FindFirstChild("CombatClient") ~= nil)
@@ -887,23 +912,37 @@ do
         local lc = ky:FindFirstChild("Remote")
         local ld = (la and lc and lc:IsA("RemoteEvent")) and true or false
         local le = (not la) and lb and lb:IsA("RemoteEvent")
-            and (ky:FindFirstChild("BlackLegClient") ~= nil or lc ~= nil or kz:find("black leg", 1, true) or kz:find("electric", 1, true) or kz:find("water kung", 1, true))
+            and (ky:FindFirstChild("BlackLegClient") ~= nil or lc ~= nil
+                or kz:find("black leg", 1, true) or kz:find("electric", 1, true)
+                or kz:find("water kung", 1, true) or kz:find("sharkman", 1, true))
         local lf = (not la) and (not le) and lc and lc:IsA("RemoteEvent")
-            and ((q and q[ky.Name] ~= nil) or ky:FindFirstChild("M1") ~= nil or kz:find("blade", 1, true) or kz:find("saber", 1, true) or kz:find("katana", 1, true) or kz:find("cutlass", 1, true) or kz:find("sword", 1, true) or kz:find("bisento", 1, true) or kz:find("pole", 1, true) or kz:find("trident", 1, true) or kz:find("saw", 1, true) or kz:find("jitte", 1, true) or kz:find("pipe", 1, true) or kz:find("warden", 1, true) or kz:find("cane", 1, true) or kz:find("mace", 1, true) or kz:find("shisui", 1, true) or kz:find("yoru", 1, true))
+            and ((q and q[ky.Name] ~= nil) or ky:FindFirstChild("M1") ~= nil
+                or kz:find("blade", 1, true) or kz:find("saber", 1, true)
+                or kz:find("katana", 1, true) or kz:find("cutlass", 1, true)
+                or kz:find("sword", 1, true) or kz:find("bisento", 1, true)
+                or kz:find("pole", 1, true) or kz:find("trident", 1, true)
+                or kz:find("saw", 1, true) or kz:find("jitte", 1, true)
+                or kz:find("pipe", 1, true) or kz:find("warden", 1, true)
+                or kz:find("cane", 1, true) or kz:find("mace", 1, true)
+                or kz:find("shisui", 1, true) or kz:find("yoru", 1, true))
 
+        -- CombatController.Attack is the game's primary attack path for tools
+        -- that expose LocalEquippedWeaponPointer. It is not a skill activation.
         local lg = nil
-        if not ld and ky:FindFirstChild("LocalEquippedWeaponPointer") then
+        if ky:FindFirstChild("LocalEquippedWeaponPointer") then
             local lh = kn()
             if lh then
-                local li = lh.weaponType(ky)
-                if li == "Sword" or li == "Melee" or li == "Blox Fruit" then lg = lh end
+                local li = normalizeWeaponCategory(lh.weaponType(ky))
+                if li == l.weaponStyle then lg = lh end
             end
         end
 
-        if ld then
-            local lj = kw:FindFirstChildOfClass("Humanoid")
-            if (lj and lj.Sit) or jb(kw) or jf(ky) then return false end
-        end
+        -- All weapon categories share the same basic-attack cooldown and gates.
+        aj.attackMode = "M1"
+        if kx < iu then return false end
+
+        local lj = kw:FindFirstChildOfClass("Humanoid")
+        if (lj and lj.Sit) or jb(kw) or jf(ky) then return false end
 
         if kx - iu > ip then
             iu = kx + ip
@@ -912,28 +951,32 @@ do
         end
 
         if ld then
-            aj.attackMode = "A"
-            local lk = (kz:find("electric", 1, true) or kz:find("water kung", 1, true) or kz:find("sharkman", 1, true)) and 3 or 5
+            -- Built-in fast M1 combo for the default Combat tool / CombatClient.
+            local lk = (kz:find("electric", 1, true) or kz:find("water kung", 1, true)
+                or kz:find("sharkman", 1, true)) and 3 or 5
             local ll = ((hb - 1) % lk) + 1
-            pcall(function() lc:FireServer(ll) end)
-            hb = (ll % lk) + 1
-        elseif lg then
-            aj.attackMode = lg.lockCleared and "B" or "B no-lock"
-            kq(lg, ky)
+            local ok = pcall(function() lc:FireServer(ll) end)
+            if ok then hb = (ll % lk) + 1 end
+            return ok
         elseif le then
-            aj.attackMode = "M1"
-            pcall(function() lb:FireServer("M1", hb) end)
-            hb = (hb % 3) + 1
+            -- Fighting styles such as Electric use the explicit M1 remote.
+            local ok = pcall(function() lb:FireServer("M1", hb) end)
+            if ok then hb = (hb % 3) + 1 end
+            return ok
+        elseif lg then
+            -- Controller path is used only for its basic Attack() operation.
+            return kq(lg, ky)
         elseif lf then
-            aj.attackMode = "SW"
+            -- Sword remote combo: primary attacks only; no skill keys/actions.
             local lm = ((hb - 1) % 4) + 1
-            pcall(function() lc:FireServer(lm) end)
-            hb = (lm % 4) + 1
-        else
-            aj.attackMode = "ACT"
-            pcall(function() ky:Activate() end)
+            local ok = pcall(function() lc:FireServer(lm) end)
+            if ok then hb = (lm % 4) + 1 end
+            return ok
         end
-        return true
+
+        -- Do not fall back to Tool:Activate(), which may trigger a fruit/tool ability.
+        aj.attackMode = "-"
+        return false
     end
 
     local function lw(lx, ly)
