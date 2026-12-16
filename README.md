@@ -950,10 +950,16 @@ do
             iu = iu + ip
         end
 
-        if ld then
-            -- Built-in fast M1 combo for the default Combat tool / CombatClient.
-            local lk = (kz:find("electric", 1, true) or kz:find("water kung", 1, true)
-                or kz:find("sharkman", 1, true)) and 3 or 5
+        -- Prefer the game's CombatController basic-attack API whenever the
+        -- equipped tool exposes its controller pointer. Some fighting styles
+        -- (including Electric) also contain RemoteEvents, but those remotes
+        -- are not necessarily the M1 endpoint; sending a guessed payload there
+        -- can silently do nothing. The controller path keeps this strictly M1.
+        if lg then
+            return kq(lg, ky)
+        elseif ld then
+            -- Fallback for the default Combat tool / CombatClient.
+            local lk = 5
             local ll = ((hb - 1) % lk) + 1
             local ok = pcall(function() lc:FireServer(ll) end)
             if ok then hb = (ll % lk) + 1 end
@@ -963,9 +969,6 @@ do
             local ok = pcall(function() lb:FireServer("M1", hb) end)
             if ok then hb = (hb % 3) + 1 end
             return ok
-        elseif lg then
-            -- Controller path is used only for its basic Attack() operation.
-            return kq(lg, ky)
         elseif lf then
             -- Sword remote combo: primary attacks only; no skill keys/actions.
             local lm = ((hb - 1) % 4) + 1
