@@ -407,78 +407,110 @@ local function dq(dr, ds)
     end
 end
 
+local weaponTypeResolver = nil
+
 local function dx(dy)
     if not dy then return nil end
-    local dz = h:FindFirstChild("Backpack")
-    local ea = dy:FindFirstChildOfClass("Tool")
-    local function eb(ec)
-        return ec:GetAttribute("PhysicalFruit") == true or ec:GetAttribute("WorldFruit") == true
-    end
-    local function ed(ee)
-        if not ee or not ee:IsA("Tool") or eb(ee) then return false end
-        local ef = string.lower(ee.Name)
-        return ef == "combat" or ef:find("black leg", 1, true)
-            or ef:find("electric", 1, true) or ef:find("water kung", 1, true)
-            or ef:find("dark step", 1, true) or ef:find("dragon", 1, true)
-            or ef:find("superhuman", 1, true) or ef:find("death step", 1, true)
-            or ef:find("sharkman", 1, true) or ef:find("godhuman", 1, true)
-    end
-    local function eg(eh)
-        if not eh or not eh:IsA("Tool") or eb(eh) or ed(eh) then return false end
-        if q and q[eh.Name] then return true end
-        local ei = string.lower(eh.Name)
-        return ei:find("katana", 1, true) or ei:find("cutlass", 1, true)
-            or ei:find("blade", 1, true) or ei:find("sword", 1, true)
-            or ei:find("saber", 1, true) or ei:find("bisento", 1, true)
-            or ei:find("pole", 1, true) or ei:find("trident", 1, true)
-            or ei:find("saw", 1, true) or ei:find("jitte", 1, true)
-            or ei:find("pipe", 1, true) or ei:find("warden", 1, true)
-            or ei:find("cane", 1, true) or ei:find("mace", 1, true)
-            or ei:find("shisui", 1, true) or ei:find("yoru", 1, true)
-    end
-    local function ej(ek)
-        if not ek or not ek:IsA("Tool") or eb(ek) or ed(ek) or eg(ek) then return false end
-        if r and r[ek.Name] then return true end
-        local el = string.lower(ek.Name)
-        return el:find("slingshot", 1, true) or el:find("musket", 1, true)
-            or el:find("flintlock", 1, true) or el:find("cannon", 1, true)
-            or el:find("rifle", 1, true) or el:find("kabucha", 1, true)
-    end
-    local function em(en)
-        if not en or not en:IsA("Tool") or eb(en) or ed(en) or eg(en) or ej(en) then return false end
-        return (en:FindFirstChild("SkillSetup") ~= nil) or (en.Name:find("-", 1, true) ~= nil)
-    end
-    local function eo(ep)
-        local eq = l.weaponStyle
-        if eq == "Sword" then return eg(ep)
-        elseif eq == "Gun" then return ej(ep)
-        elseif eq == "Blox Fruit" then return em(ep)
-        else return ed(ep) end
+    local backpack = h:FindFirstChild("Backpack")
+
+    local function isPhysicalFruit(tool)
+        return tool:GetAttribute("PhysicalFruit") == true
+            or tool:GetAttribute("WorldFruit") == true
     end
 
-    if ea and ea:IsA("Tool") and not eb(ea) and eo(ea) then
-        return ea
+    local function fallbackCategory(tool)
+        local name = string.lower(tool.Name)
+
+        if l.weaponStyle == "Melee" then
+            return tool:GetAttribute("WeaponType") == "Melee"
+                or name == "combat"
+                or tool:FindFirstChild("CombatClient") ~= nil
+                or tool:FindFirstChild("BlackLegClient") ~= nil
+                or name:find("black leg", 1, true) ~= nil
+                or name:find("electric", 1, true) ~= nil
+                or name:find("water kung", 1, true) ~= nil
+                or name:find("dark step", 1, true) ~= nil
+                or name:find("dragon", 1, true) ~= nil
+                or name:find("superhuman", 1, true) ~= nil
+                or name:find("death step", 1, true) ~= nil
+                or name:find("sharkman", 1, true) ~= nil
+                or name:find("godhuman", 1, true) ~= nil
+        elseif l.weaponStyle == "Sword" then
+            if q and q[tool.Name] ~= nil then return true end
+            return name:find("katana", 1, true) ~= nil
+                or name:find("cutlass", 1, true) ~= nil
+                or name:find("blade", 1, true) ~= nil
+                or name:find("sword", 1, true) ~= nil
+                or name:find("saber", 1, true) ~= nil
+                or name:find("bisento", 1, true) ~= nil
+                or name:find("pole", 1, true) ~= nil
+                or name:find("trident", 1, true) ~= nil
+                or name:find("saw", 1, true) ~= nil
+                or name:find("jitte", 1, true) ~= nil
+                or name:find("pipe", 1, true) ~= nil
+                or name:find("warden", 1, true) ~= nil
+                or name:find("cane", 1, true) ~= nil
+                or name:find("mace", 1, true) ~= nil
+                or name:find("shisui", 1, true) ~= nil
+                or name:find("yoru", 1, true) ~= nil
+        elseif l.weaponStyle == "Gun" then
+            if r and r[tool.Name] ~= nil then return true end
+            return name:find("slingshot", 1, true) ~= nil
+                or name:find("musket", 1, true) ~= nil
+                or name:find("flintlock", 1, true) ~= nil
+                or name:find("cannon", 1, true) ~= nil
+                or name:find("rifle", 1, true) ~= nil
+                or name:find("kabucha", 1, true) ~= nil
+        elseif l.weaponStyle == "Blox Fruit" then
+            return tool:GetAttribute("WeaponType") == "Blox Fruit"
+                or tool:FindFirstChild("SkillSetup") ~= nil
+                or tool.Name:find("-", 1, true) ~= nil
+        end
+
+        return false
     end
-    if dz then
-        for er, es in ipairs(dz:GetChildren()) do
-            if eo(es) then
-                local et = dy:FindFirstChildOfClass("Humanoid")
-                if et then pcall(et.EquipTool, et, es) end
-                return es
+
+    local function matchesSelectedCategory(tool)
+        if not tool or not tool:IsA("Tool") or isPhysicalFruit(tool) then
+            return false
+        end
+
+        -- Prefer the game's own weapon metadata when it is available.
+        if weaponTypeResolver then
+            local ok, weaponType = pcall(weaponTypeResolver, tool)
+            if ok and type(weaponType) == "string" and weaponType ~= "" then
+                if l.weaponStyle == "Blox Fruit" then
+                    return weaponType == "Blox Fruit" or weaponType == "Fruit"
+                end
+                return weaponType == l.weaponStyle
             end
         end
-        for eu, ev in ipairs(dz:GetChildren()) do
-            if ed(ev) or (ev:IsA("Tool") and ev:FindFirstChild("Remote") ~= nil and not eb(ev)) then
-                local ew = dy:FindFirstChildOfClass("Humanoid")
-                if ew then pcall(ew.EquipTool, ew, ev) end
-                return ev
+
+        return fallbackCategory(tool)
+    end
+
+    -- Keep the currently equipped tool only when it matches the selected tab.
+    local equipped = dy:FindFirstChildOfClass("Tool")
+    if matchesSelectedCategory(equipped) then
+        return equipped
+    end
+
+    -- Otherwise equip the first item of the selected category from the inventory.
+    if backpack then
+        for _, tool in ipairs(backpack:GetChildren()) do
+            if matchesSelectedCategory(tool) then
+                local humanoid = dy:FindFirstChildOfClass("Humanoid")
+                if humanoid then
+                    pcall(function() humanoid:EquipTool(tool) end)
+                end
+                return tool
             end
         end
     end
-    if ea and ea:IsA("Tool") and not eb(ea) and (ed(ea) or ea:FindFirstChild("Remote") ~= nil) then
-        return ea
-    end
-    return ea
+
+    -- Do not silently fall back to another category (for example, a sword
+    -- when Melee is selected). No matching item means there is no attack tool.
+    return nil
 end
 
 local function ex(ey, ez)
@@ -818,6 +850,14 @@ do
             end
         end
         return iv or nil
+    end
+
+    weaponTypeResolver = function(tool)
+        local combatInfo = kn()
+        if combatInfo then
+            return combatInfo.weaponType(tool)
+        end
+        return nil
     end
 
     local function kq(kr, ks)
